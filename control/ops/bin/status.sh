@@ -11,11 +11,18 @@ echo "host: $(hostname -s)   $(date '+%F %T %Z')"
 echo "uptime:$(uptime | sed 's/.*up //; s/, [0-9]* user.*//')"
 echo "load:  $(uptime | sed -E 's/.*load averages?: //')"
 
-# Disk — the one thing that silently kills an always-on host.
-disk=$(df -h / | awk 'NR==2{print $5" used ("$4" free)"}')
-pct=$(df / | awk 'NR==2{gsub("%","",$5); print $5}')
-flag=""; [ "${pct:-0}" -ge 85 ] && flag="  ⚠️ LOW"
+# Disk — the one thing that silently kills an always-on host. Measure the data
+# volume: `df /` is the sealed system volume and reads ~12% however full the disk is.
+disk=$(df -h /System/Volumes/Data | awk 'NR==2{print $5" used ("$4" free)"}')
+pct=$(df /System/Volumes/Data | awk 'NR==2{gsub("%","",$5); print $5}')
+flag=""; [ "${pct:-0}" -ge 85 ] && flag="  ⚠️ LOW — run cleanup.sh"
 echo "disk:  $disk$flag"
+
+# Memory — swap plus the fseventsd leak seen in Nov 2026 (control/ops/AGENTS.md).
+swap=$(sysctl -n vm.swapusage | awk '{for(i=1;i<=NF;i++) if($i=="used"){v=$(i+2); sub("M","",v); printf "%.0f", v/1024}}')
+fse=$(ps -Ao rss=,comm= | awk '$2 ~ /fseventsd$/ {r+=$1} END{printf "%.0f", r/1048576}')
+flag=""; [ "${fse:-0}" -ge 10 ] && flag="  ⚠️ fseventsd leak — see AGENTS.md"
+echo "mem:   swap ${swap} GB used, fseventsd ${fse} GB$flag"
 
 # Persistent dev session (informational — you may not always want it up).
 tmux has-session -t "$SESSION" 2>/dev/null \
