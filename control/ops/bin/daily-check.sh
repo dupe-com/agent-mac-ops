@@ -10,6 +10,13 @@ stamp() { date '+%F %T'; }
 
 report="$("$ROOT/control/ops/bin/remote-run.sh" status.sh 2>&1)"; rc=$?
 
+# Dry-run cleanup report (deletes nothing): what is safe to free, plus leak and
+# orphan warnings. Skipped when the box is unreachable. ~1 minute.
+if [ $rc -eq 0 ] && [ -n "$report" ] && [ "${CHECK_CLEANUP:-1}" = 1 ]; then
+  report="$report
+$("$ROOT/control/ops/bin/remote-run.sh" cleanup.sh --brief 2>&1)"
+fi
+
 if [ $rc -ne 0 ] || [ -z "$report" ]; then
   report="❌ could not reach $REMOTE_HOST over SSH (rc=$rc)
 $report"

@@ -33,17 +33,48 @@ When asked to "check on the box": run `status.sh`, summarize in one or two sente
 and only surface lines with `⚠️`. If something looks down, propose `revive.sh` before
 escalating.
 
-`stop-dev.sh` is the one mutating command here (an explicit "stop my dev servers"
-action) — it SIGTERMs the `bun scripts/dev.ts` multiplexer so its own shutdown reaps
+`stop-dev.sh` and `cleanup.sh --apply` / `--kill-orphans` are the mutating commands here.
+`stop-dev.sh` (an explicit "stop my dev servers" action) — it SIGTERMs the `bun scripts/dev.ts` multiplexer so its own shutdown reaps
 every child, then sweeps any orphan and reports which ports (if any) are still held.
 It deliberately does NOT touch the tmux session, so it's safe to run without dropping
 the human's interactive `-CC` window. Use it instead of sending `q` to the pane.
+
+## Check and clean the box ("check the studio", "clean up the studio", "it feels slow")
+
+`cleanup.sh` runs on the box. With no flags it is a dry run and deletes nothing.
+
+```bash
+control/ops/bin/remote-run.sh cleanup.sh                 # full dry run (~1-2 min): health, safe set with sizes, orphans, worktrees
+control/ops/bin/remote-run.sh cleanup.sh --brief         # short dry run (what the daily digest includes)
+control/ops/bin/remote-run.sh cleanup.sh --apply         # delete the safe set
+control/ops/bin/remote-run.sh cleanup.sh --kill-orphans  # stop orphaned dev processes
+```
+
+(On the box itself, run `control/ops/bin/cleanup.sh` directly. The flags are the same.)
+
+Steps for an agent:
+
+1. Run the full dry run. Summarize it in plain words with the numbers: disk %, swap, fseventsd, recrawls, what `--apply` would free.
+2. Show the user the "safe" list and the orphan list, with sizes. Run `--apply` or `--kill-orphans` only after a yes.
+3. Never delete a worktree, `dupe-runs`, package caches (`~/.npm`, `~/.bun`, playwright), `~/.claude`, `~/.ssh`, `~/.aws` or `.env` files. The script never does. Worktree "candidates" are a report for a human.
+4. Never kill tmux `dev` panes, agents, dev servers or Postgres, and never reboot or restart system daemons, without asking. Explain the effect on running agents first.
+5. Report before and after numbers ("free disk went from 115 GB to 259 GB").
+
+What each part covers:
+
+- **Safe set** (`--apply`, also run weekly by `install-cleanup.sh`, Sundays 04:30): Xcode DerivedData folders unused for 14+ days, the Homebrew download cache, simulators whose runtime is gone, and the watchman log when it passes 200 MB.
+- **Orphans** (`--kill-orphans`, manual only): node/bun/npm processes whose parent died and whose working folder was deleted or moved to `.trash`. In Nov 2026, five jest workers from a deleted worktree had each used a full CPU core for 3 days.
+- **fseventsd leak:** fseventsd is the macOS service that reports file changes. If it holds more than 10 GB, look for a watchman recrawl storm first. The dry run prints "recrawl storm, mostly <folder>". Stop the storm with `watchman watch-del <folder>`, which is safe: tools ask for the watch again if they need it. Watch `watchman watch-list` afterwards to see whether the big root comes back. The memory only comes back after a restart of fseventsd (`sudo killall fseventsd`, which needs the admin password and makes file watchers rescan once) or a reboot (which ends every agent). Both need the human.
+
+Background, Nov 2026: on Nov 16 at 08:50, watchman's watch on the whole `~/Work/dupe-com` folder (all worktrees plus 103 GB of `dupe-runs`) started dropping events. After that it rescanned the tree 100–375 times a day; the normal rate is about 20. Over the next 14 days fseventsd grew from 0.1 GB to 64 GB, and swap filled to 45 of 46 GB.
 
 ## What "healthy" looks like
 
 | Signal | Healthy | Investigate when |
 |--------|---------|------------------|
-| disk | < 85% used | ≥ 85% (`⚠️`) — big repos / agent artifacts; check `~` and caches |
+| disk | < 85% used on `/System/Volumes/Data` | ≥ 85% (`⚠️`): run `cleanup.sh`. (`df /` is the sealed system volume and always reads ~12%; don't use it.) |
+| swap / fseventsd | swap a few GB, fseventsd < 2 GB | fseventsd ≥ 10 GB (`⚠️`): see "fseventsd leak" above |
+| watchman recrawls | ~20 a day | ≥ 80 in 24h (`⚠️`): a watch on a huge folder is overflowing |
 | load | roughly ≤ core count | sustained high with no active work |
 | tmux session | up | down — run `revive.sh` |
 | daily-check log | recent `✅` line | old timestamp, or `🚨 could not reach` — SSH/network |
@@ -90,5 +121,5 @@ When asked to "add a user to the box": ask for their username, a port offset not
   that interactive session.
 - No secrets live in this folder. The only optional secret is the notify webhook in
   `config.env` (gitignored).
-- Don't trigger anything destructive on the remote without asking — this runbook is
-  read/observe/revive only.
+- Don't trigger anything destructive on the remote without asking. Apart from `stop-dev.sh`
+  and the explicit `cleanup.sh` flags above, this runbook is read/observe/revive only.

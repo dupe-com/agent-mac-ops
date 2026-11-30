@@ -27,6 +27,9 @@
 - 🤖 **Drive it with an AI agent.** Point Claude or Codex at `control/ops/` and say *"check on the box"* —
   it SSHes in, reports uptime / disk / load / dev-session health in plain language, and revives a wedged
   session. No SSH commands typed by you.
+- 🧹 **Check and clean the box.** Say *"check the studio"* or *"clean up the studio"*. `cleanup.sh` shows
+  what is safe to free (old Xcode build caches and similar), memory leaks, and orphaned dev processes.
+  It deletes nothing without `--apply`, and it never touches worktrees or run output.
 - 🖥️ **Native remote terminal sessions.** One command opens the remote as native, resizable panes — real
   `Cmd+D` / `Cmd+T` splits connected to the remote, normal keys, auto-colored so you never confuse it
   with localhost. Works in **iTerm2** (`tmux -CC`) and **Ghostty** (native splits), auto-detected.
@@ -139,7 +142,12 @@ Now:
   [ports-cli](https://github.com/dupe-com/ports-cli) (`brew install dupe-com/tap/ports-cli`) for the
   full TUI — it classifies the ssh forwards this repo creates as `DEV (SSH)` instead of system noise.
   Without it, the shell snippet falls back to the bundled fzf picker (`control/bin/ports.sh`).
-- **Optional:** `control/ops/bin/install-launchd.sh` for a daily health digest.
+- **Optional:** `control/ops/bin/install-launchd.sh` for a daily health digest. The digest also
+  includes a dry-run cleanup report, which deletes nothing; set `CHECK_CLEANUP=0` in `config.env` to skip it.
+- **Optional:** `control/ops/bin/install-cleanup.sh` installs a weekly safe cleanup on the remote
+  (Sundays 04:30). It only removes regenerable caches: Xcode DerivedData unused for 14+ days, the
+  Homebrew download cache, dead simulators, and an oversized watchman log. Stopping processes and
+  removing worktrees stay manual. See `control/ops/AGENTS.md` → "Check and clean the box".
 
 ## How it works
 
@@ -151,7 +159,7 @@ shell-snippet.sh  → `box` ───────── ssh -t ───▶   ~/
    (Ghostty) ghostty-connect.sh ─── ssh -t ───▶      └─ login shell / tmux ─▶ native Ghostty splits
    (mosh)    `box-mosh` ───────── mosh/UDP ────▶      └─ tmux attach ───────▶ predictive-echo session
 control/ops/AGENTS.md  ← your agent reads this
-control/ops/bin/remote-run.sh ── ssh + stdin ──▶   status.sh / logs.sh / revive.sh (run, then gone)
+control/ops/bin/remote-run.sh ── ssh + stdin ──▶   status.sh / logs.sh / cleanup.sh … (run, then gone)
 control/ops/bin/daily-check.sh ── launchd ──▶      webhook digest (Slack/Discord/…)
 open-listener.py  ◀── reverse tunnel (-R) ─────    ~/bin/open shim (opens auth URLs on your Mac)
 your localhost:3000  ◀── forward (-L) ─────────    remote dev server / OAuth callback
