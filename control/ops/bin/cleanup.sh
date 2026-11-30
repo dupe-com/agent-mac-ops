@@ -84,14 +84,15 @@ if [ -d "$DD" ]; then
     cutoff=$(date -v-"${DD_DAYS}"d +%s)
     for d in "$DD"/*/; do
       d="${d%/}"; [ -d "$d" ] || continue
+      # Newest of Xcode's LastAccessedDate and the folder's mtime; anything unreadable counts as recent.
+      ts=$(stat -f %m "$d" 2>/dev/null); ts="${ts:-9999999999}"
       last=""
       [ -f "$d/info.plist" ] && last=$(plutil -extract LastAccessedDate raw "$d/info.plist" 2>/dev/null)
       if [ -n "$last" ]; then
-        ts=$(date -j -u -f '%Y-%m-%dT%H:%M:%SZ' "$last" +%s 2>/dev/null || echo 0)
-      else
-        ts=$(stat -f %m "$d")
+        la=$(date -j -u -f '%Y-%m-%dT%H:%M:%SZ' "${last%.*Z}" +%s 2>/dev/null || date -j -u -f '%Y-%m-%dT%H:%M:%SZ' "$last" +%s 2>/dev/null || echo 9999999999)
+        [ "$la" -gt "$ts" ] && ts=$la
       fi
-      [ "${ts:-0}" -lt "$cutoff" ] && dd_list+=("$d")
+      [ "$ts" -lt "$cutoff" ] && dd_list+=("$d")
     done
     n_all=$(find "$DD" -mindepth 1 -maxdepth 1 -type d | wc -l | tr -d ' ')
     if [ ${#dd_list[@]} -gt 0 ]; then
@@ -134,7 +135,8 @@ if [ $APPLY -eq 1 ]; then
   for d in ${dd_list[@]+"${dd_list[@]}"}; do
     case "$d" in "$DD"/?*) rm -rf "$d" ;; esac
   done
-  [ -n "$brew_cache" ] && brew cleanup --prune=all -s >/dev/null 2>&1
+  # Only the download cache that was sized above, not `brew cleanup` (which also removes old installed versions).
+  case "$brew_cache" in */Caches/Homebrew) find "$brew_cache" -mindepth 1 -maxdepth 1 -exec rm -rf {} + 2>/dev/null ;; esac
   [ "$unavail" -gt 0 ] && xcrun simctl delete unavailable >/dev/null 2>&1
   [ $wm_log_big -eq 1 ] && : > "$wm_log"
   after=$(df -k "$DATA_VOL" | awk 'NR==2{print $4}')
