@@ -69,6 +69,19 @@ echo "fseventsd: ${fse_gb} GB memory$f"
 # Healthy is ~20 a day; each recrawl rescans a whole watched tree (node_modules and all).
 f=""; [ "$recrawls" -ge 80 ] && f="  ⚠️ recrawl storm, mostly $top_root"
 echo "watchman:  ${wm_gb} GB memory, ${recrawls} tree recrawls in the last 24h$f"
+# Hourly S3 backup of ~/.claude-memory (dotfiles bin/claude-memory-backup.sh). Only
+# shown on a Mac where that job is installed; warns once the last good run is 3h old.
+MB_PLIST="$HOME/Library/LaunchAgents/com.ramin.claude-memory-backup.plist"
+MB_STAMP="$HOME/.claude-sync/claude-memory-backup.last-ok"
+if [ -f "$MB_PLIST" ]; then
+  if [ -f "$MB_STAMP" ]; then
+    mb_age=$(( ($(date +%s) - $(stat -f %m "$MB_STAMP")) / 3600 ))
+    f=""; [ "$mb_age" -ge 3 ] && f="  ⚠️ stale, see ~/Library/Logs/claude-memory-backup.log"
+    echo "memory backup: last S3 upload $(cat "$MB_STAMP") (${mb_age}h ago)$f"
+  else
+    echo "memory backup: never succeeded  ⚠️ see ~/Library/Logs/claude-memory-backup.log"
+  fi
+fi
 
 # ---------------------------------------------------------------- safe, regenerable
 echo
