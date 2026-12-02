@@ -145,6 +145,16 @@ which never saw it. Three options, lowest-friction first:
 All three need `pngpaste` locally (`brew install pngpaste`) except Universal
 Clipboard. Text pastes fine regardless (the terminal forwards it).
 
+**agy (Antigravity CLI) needs one more step.** Over SSH, agy ignores the remote's
+clipboard. From iTerm2 it asks iTerm2 to upload a file instead, so `Ctrl+V` opens a
+file picker on your laptop. From other terminals it says "Can't read your clipboard
+over SSH". `install-clip-watch.sh` fixes this: it copies `remote/agy-clipboard.zsh`
+to `~/.agent-mac-ops/` on the remote and sources it from `~/.zshrc.local` (or
+`~/.zshrc`). The file defines an `agy` shell function that hides the SSH and terminal
+variables from agy, so agy reads the remote Mac's clipboard the way it does locally.
+Restart agy afterwards. Opt out with `AGY_CLIPBOARD_FIX=false`. Claude Code needs
+none of this.
+
 ## Editor — `code .` for the remote
 
 You're used to `code .` opening your editor in the current folder. On the remote
