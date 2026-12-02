@@ -179,6 +179,11 @@ Deliberately small. It does **not** sync dotfiles, manage packages, or sync edit
 [`chezmoi`](https://github.com/twpayne/chezmoi) / [`yadm`](https://yadm.io) / GNU `stow` for that.
 This repo is just the above: agent-operable + a native-feeling remote session.
 
+## Pairs with
+
+- [**x-harness**](https://github.com/dupe-com/x-harness) ([x-harness.dev](https://x-harness.dev)) — Cross-harness agent runtime (messaging, shared `MEMORY.md`, handoffs, statusline, `sitrep` briefs, and multi-agent coordinators) running on top of your always-on Mac.
+- [**dupe-com/skills**](https://github.com/dupe-com/skills) — Standalone workflow & audit skills (`reviews`, `rebased`, `note`, `secrets-audit`, `usage-audit`, `rightsize`).
+
 ## License
 
 MIT — see [LICENSE](LICENSE).
