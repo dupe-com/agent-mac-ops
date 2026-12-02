@@ -8,10 +8,10 @@
 # laptop screenshots onto this Mac's clipboard, so we hide the SSH and terminal
 # variables from agy and it reads the clipboard the way it does locally.
 agy() {
-  if [[ -n $SSH_CONNECTION && $OSTYPE == darwin* ]]; then
+  if [[ ( -n $SSH_CONNECTION || -n $SSH_CLIENT || -n $SSH_TTY ) && $OSTYPE == darwin* ]]; then
     env -u SSH_CONNECTION -u SSH_CLIENT -u SSH_TTY \
         -u LC_TERMINAL -u LC_TERMINAL_VERSION -u ITERM_SESSION_ID \
-        -u TERM_PROGRAM -u TERM_PROGRAM_VERSION command agy "$@"
+        -u TERM_PROGRAM -u TERM_PROGRAM_VERSION agy "$@"
   else
     command agy "$@"
   fi
