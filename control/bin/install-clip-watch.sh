@@ -40,7 +40,14 @@ PEOF
 DOMAIN="gui/$(id -u)"
 launchctl bootout "$DOMAIN/$LABEL" 2>/dev/null || true
 launchctl enable "$DOMAIN/$LABEL" 2>/dev/null || true
-launchctl bootstrap "$DOMAIN" "$PLIST"
+# Right after a bootout, bootstrap can fail with "5: Input/output error" while
+# launchd is still tearing the old job down. Retry briefly instead of exiting with
+# the watcher stopped.
+for i in 1 2 3 4 5; do
+  launchctl bootstrap "$DOMAIN" "$PLIST" 2>/dev/null && break
+  [ "$i" = 5 ] && { echo "launchctl bootstrap failed 5 times; run this script again" >&2; exit 1; }
+  sleep 1
+done
 launchctl kickstart -k "$DOMAIN/$LABEL" 2>/dev/null || true
 
 sleep 0.3
@@ -50,3 +57,23 @@ else
   echo "installed $LABEL but it is NOT running — check $LOG" >&2
 fi
 echo "  stop/disable: launchctl bootout $DOMAIN/$LABEL"
+
+# agy (Antigravity CLI) won't read the remote's clipboard over SSH unless it can't
+# tell it's over SSH. Push a small zsh wrapper and source it from the remote's rc
+# file, so Ctrl+V in agy picks up the images this watcher mirrors.
+# Opt out: AGY_CLIPBOARD_FIX=false.
+if [ "${AGY_CLIPBOARD_FIX:-true}" = "true" ]; then
+  if ssh -o ConnectTimeout=8 "$REMOTE_HOST" 'mkdir -p ~/.agent-mac-ops && cat > ~/.agent-mac-ops/agy-clipboard.zsh' \
+       < "$ROOT/remote/agy-clipboard.zsh" \
+     && ssh -o ConnectTimeout=8 "$REMOTE_HOST" '
+       line="[ -f ~/.agent-mac-ops/agy-clipboard.zsh ] && source ~/.agent-mac-ops/agy-clipboard.zsh"
+       rc=~/.zshrc; [ -f ~/.zshrc.local ] && rc=~/.zshrc.local
+       grep -qF "agent-mac-ops/agy-clipboard.zsh" ~/.zshrc ~/.zshrc.local 2>/dev/null \
+         || printf "\n# agent-mac-ops: let agy paste clipboard images over SSH\n%s\n" "$line" >> "$rc"'; then
+    echo "installed agy clipboard fix on $REMOTE_HOST (new shells pick it up; restart agy)"
+  else
+    echo "couldn't install the agy clipboard fix on $REMOTE_HOST (unreachable?); re-run later" >&2
+  fi
+else
+  ssh -o ConnectTimeout=8 "$REMOTE_HOST" 'rm -f ~/.agent-mac-ops/agy-clipboard.zsh' 2>/dev/null || true
+fi
