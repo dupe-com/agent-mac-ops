@@ -50,6 +50,12 @@ TICKET_RE = re.compile(r"^([A-Za-z][A-Za-z0-9]*-\d+)(?:-|$)")
 DEFAULT_IGNORE = {"main", "master", "zsh", "bash", "fish", "sh", "ssh", "tmux", "login",
                   "node", "bun", "python", "claude", "codex", "vim", "nvim"}
 
+# Agent attention colors win over the group color while they last (x-harness sets
+# @agent_state on each agent pane). Brighter than any palette slot, so a blocked tab
+# never reads as a group that happens to be red.
+URGENCY_ORDER = ("blocked", "done", "working", "idle")
+URGENCY_COLORS = {"blocked": "#ff1f1f", "done": "#1fe06a"}
+
 # Distinct, saturated enough to read on a dark tab bar.
 PALETTE = [
     "#e5534b", "#e0823d", "#c69026", "#57ab5a", "#2fa4a0",
@@ -177,19 +183,59 @@ def group_of_tab(paths_active_first, cfg):
 
 
 async def tmux_pane_paths(iterm2, connection):
-    """pane id (no %) → (is_active, current path), across every tmux connection."""
+    """pane id (no %) → (is_active, current path, agent state, tmux connection),
+    across every tmux connection. The agent state is the @agent_state x-harness
+    hooks set on an agent's pane ("" for panes without an agent)."""
     panes = {}
     for tmux in await iterm2.async_get_tmux_connections(connection):
         try:
             out = await tmux.async_send_command(
-                "list-panes -a -F '#{pane_id}\t#{pane_active}\t#{pane_current_path}'")
+                "list-panes -a -F '#{pane_id}\t#{pane_active}\t#{@agent_state}\t#{pane_current_path}'")
         except Exception:
             continue
         for line in out.splitlines():
-            parts = line.split("\t")
-            if len(parts) == 3:
-                panes[parts[0].lstrip("%")] = (parts[1] == "1", parts[2])
+            parts = line.split("\t", 3)
+            if len(parts) == 4:
+                panes[parts[0].lstrip("%")] = (parts[1] == "1", parts[3], parts[2], tmux)
     return panes
+
+
+def tab_urgency(states):
+    """The most urgent agent state in a tab: blocked > done > working > idle."""
+    for state in URGENCY_ORDER:
+        if state in states:
+            return state
+    return None
+
+
+async def tab_agent_panes(tab, tmux_panes):
+    """(session, pane id, agent state, tmux connection) for the tab's tmux panes."""
+    found = []
+    if tab.tmux_window_id in (None, "-1"):
+        return found
+    for session in tab.sessions:
+        pane = await session.async_get_variable("tmuxWindowPane")
+        if pane is not None and str(pane) in tmux_panes:
+            _, _, state, tmux = tmux_panes[str(pane)]
+            found.append((session, str(pane), state, tmux))
+    return found
+
+
+async def mark_seen(app, tmux_panes):
+    """Under tmux -CC the tmux server can't tell which tab you're looking at, so the
+    "done until seen" rule is applied here: the focused pane of the front window's
+    selected tab goes from done to idle."""
+    window = app.current_terminal_window
+    if window is None or window.current_tab is None:
+        return
+    tab = window.current_tab
+    focused = tab.current_session
+    for session, pane, state, tmux in await tab_agent_panes(tab, tmux_panes):
+        if state == "done" and session is focused:
+            try:
+                await tmux.async_send_command(f"set-option -p -t %{pane} @agent_state idle")
+            except Exception:
+                pass
 
 
 async def tmux_window_names(iterm2, connection):
@@ -261,6 +307,9 @@ async def run(connection, dry_run=False):
     while True:
         cfg = load_config()
         tmux_panes = await tmux_pane_paths(iterm2, connection)
+        if not dry_run:
+            await mark_seen(app, tmux_panes)
+            tmux_panes = await tmux_pane_paths(iterm2, connection)
         tmux_names = await tmux_window_names(iterm2, connection)
         tab_groups = []
         group_emoji = {}
@@ -283,6 +332,9 @@ async def run(connection, dry_run=False):
         group_colors.update(colors)
         for tab, group, paths in tab_groups:
             rgb = colors.get(group)
+            urgency = tab_urgency({st for _, _, st, _ in await tab_agent_panes(tab, tmux_panes)})
+            if urgency in URGENCY_COLORS:
+                rgb = hex_to_rgb(URGENCY_COLORS[urgency])
             if dry_run:
                 print(f"tab {tab.tab_id} tmux={tab.tmux_window_id} group={group} color={rgb} paths={paths}")
                 continue
