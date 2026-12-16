@@ -72,6 +72,27 @@ colors_restore() {
   done
 }
 
+# Agent alerts (agent-alerts.tmux, pushed by setup.sh when AGENT_ALERTS=true): source it,
+# then splice its formats in front of the user's own status-right and window formats,
+# once per server (the marker check keeps reconnects from stacking copies).
+agent_alerts() {
+  local conf="$HOME/.agent-mac-ops/agent-alerts.tmux" opt cur
+  [ -f "$conf" ] || return 0
+  # Keep going if one line fails (an older tmux missing a hook name): the formats still apply.
+  tmux source-file "$conf" 2>/dev/null || true
+  cur=$(tmux show -gv status-right 2>/dev/null)
+  case "$cur" in *@agent_alerts_status*) ;; *) tmux set -g status-right "#{E:@agent_alerts_status}$cur" ;; esac
+  for opt in window-status-format window-status-current-format; do
+    cur=$(tmux show -gv "$opt" 2>/dev/null)
+    case "$cur" in *@agent_alerts_window*) ;; *) tmux set -g "$opt" "#{E:@agent_alerts_window}$cur" ;; esac
+  done
+  # status-right is often short (default 40 columns); make room for the count, unless
+  # it's 0 (you've hidden the right side on purpose).
+  local len; len=$(tmux show -gv status-right-length 2>/dev/null)
+  case "$len" in ''|*[!0-9]*) ;; *) [ "$len" -gt 0 ] && [ "$len" -lt 70 ] && tmux set -g status-right-length 70 ;; esac
+  return 0
+}
+
 start_save_loop() {  # one loop per server; the server option dies with the server
   [ "$(tmux show -gv @amo-persist-loop 2>/dev/null)" = 1 ] && return
   tmux run-shell -b "while sleep $((INTERVAL_MIN * 60)); do tmux has-session 2>/dev/null || exit 0; '$RESURRECT/scripts/save.sh' quiet; done" \
@@ -104,10 +125,12 @@ case "${1:-}" in
     mkdir -p "$SAVE_DIR"; lock
     if tmux has-session -t "$session" 2>/dev/null; then
       restored_this_boot || touch "$MARKER"   # already up: nothing to bring back this boot
+      agent_alerts
       load && start_save_loop
       exit 0
     fi
     tmux new-session -d -s "$session" -c "$dir"
+    agent_alerts
     if load; then
       if ! restored_this_boot; then
         # Synchronous, so an attaching `tmux -CC` client never races window creation.
@@ -121,5 +144,6 @@ case "${1:-}" in
     load && tmux run-shell "$RESURRECT/scripts/save.sh quiet" ;;
   colors-save)    colors_save ;;
   colors-restore) colors_restore ;;
-  *) echo "usage: tmux-persist.sh ensure <session> <dir> | save" >&2; exit 2 ;;
+  agent-alerts)   agent_alerts ;;
+  *) echo "usage: tmux-persist.sh ensure <session> <dir> | save | agent-alerts" >&2; exit 2 ;;
 esac

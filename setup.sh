@@ -225,6 +225,22 @@ EOF
       echo "ℹ️  tmux persistence off (TMUX_PERSIST=false) — an already-running save loop stops when the remote's tmux server next restarts"
     fi
 
+    # Agent alerts: "8 agents · 2 need you" in the status bar and tabs colored by the most
+    # urgent agent, from the @agent_state that x-harness hooks set on each pane. Applied by
+    # tmux-persist.sh on the next connect (or now: ~/.agent-mac-ops/tmux-persist.sh agent-alerts).
+    # Opt out: AGENT_ALERTS=false.
+    if [ "${AGENT_ALERTS:-true}" = "true" ] && [ "${TMUX_PERSIST:-true}" != "true" ]; then
+      ssh "$REMOTE_HOST" 'rm -f ~/.agent-mac-ops/agent-alerts.tmux'
+      echo "⚠️  agent alerts need TMUX_PERSIST=true (tmux-persist.sh applies them on connect) — skipped"
+    elif [ "${AGENT_ALERTS:-true}" = "true" ]; then
+      ssh "$REMOTE_HOST" 'mkdir -p ~/.agent-mac-ops'
+      scp -q "$ROOT/remote/agent-alerts.tmux" "$REMOTE_HOST:~/.agent-mac-ops/agent-alerts.tmux"
+      echo "✅ agent alerts on — tmux status count + tab colors (needs x-harness hooks for the states)"
+    else
+      ssh "$REMOTE_HOST" 'rm -f ~/.agent-mac-ops/agent-alerts.tmux'
+      echo "ℹ️  agent alerts off (AGENT_ALERTS=false) — a running tmux server keeps them until it restarts"
+    fi
+
     if [ "${HANDOFF_ENABLED:-true}" = "true" ] && [ -f "$ROOT/remote/open-handoff.sh" ]; then
       ssh "$REMOTE_HOST" 'mkdir -p ~/bin'
       scp "$ROOT/remote/open-handoff.sh" "$REMOTE_HOST:~/bin/open"

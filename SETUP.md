@@ -264,6 +264,29 @@ Run the installer on the Mac where iTerm runs (needs Settings → General → Ma
 Groups get a color automatically. To pin colors, merge groups, or name non-worktree folders, add
 `~/.config/iterm-tab-colors.json` — the format is at the top of `control/bin/iterm-tab-colors.py`.
 
+## 4f. Agents that need you (status count, tab colors, alerts)
+
+x-harness hooks mark each Claude Code pane with the tmux option `@agent_state`: `blocked` at a
+permission prompt, `done` after a turn you haven't seen, `working`, or `idle`. They also send an
+iTerm notification when an agent is blocked, or finishes while you're looking elsewhere. Clicking
+it opens that tab. agent-mac-ops shows the rest:
+
+- **tmux status bar:** `8 agents · 2 need you` (need you = blocked + done). `./setup.sh remote` pushes
+  `remote/agent-alerts.tmux`, and `tmux-persist.sh` splices it in front of your own `status-right`
+  and window formats on the next connect. Your `~/.tmux.conf` is never edited. Apply it to a running
+  server right away with `~/.agent-mac-ops/tmux-persist.sh agent-alerts`.
+- **Tab colors:** red while an agent in the tab is blocked, green while one is done and unseen.
+  In plain tmux that's the window list. Under `tmux -CC`, where tmux draws no status bar, the iTerm
+  tab-color script (4e) applies the same colors on top of the group color. It also clears `done` for
+  the pane you're actually looking at, because tmux can't tell which iTerm tab is in front.
+- **Done until seen:** selecting the pane or its window turns `done` into `idle` (tmux hooks
+  `after-select-window`, `after-select-pane` and friends, at index 71).
+- Notifications reach a `tmux -CC` client with no setting. A plain tmux client also needs
+  `set -g allow-passthrough all` in your `~/.tmux.conf`; that is left to you, because it lets any
+  program in a pane send escape codes straight to your terminal.
+- Needs `TMUX_PERSIST="true"` (tmux-persist.sh applies it). Opt out with `AGENT_ALERTS="false"`;
+  in `~/.config/iterm-tab-colors.json`, `"agent_alerts": false` turns off the tab part.
+
 ## 5. Verify
 
 ```bash

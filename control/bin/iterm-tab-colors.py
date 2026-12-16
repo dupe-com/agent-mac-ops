@@ -50,6 +50,12 @@ TICKET_RE = re.compile(r"^([A-Za-z][A-Za-z0-9]*-\d+)(?:-|$)")
 DEFAULT_IGNORE = {"main", "master", "zsh", "bash", "fish", "sh", "ssh", "tmux", "login",
                   "node", "bun", "python", "claude", "codex", "vim", "nvim"}
 
+# Agent attention colors win over the group color while they last (x-harness sets
+# @agent_state on each agent pane). Brighter than any palette slot, so a blocked tab
+# never reads as a group that happens to be red.
+URGENCY_ORDER = ("blocked", "done", "working", "idle")
+URGENCY_COLORS = {"blocked": "#ff1f1f", "done": "#1fe06a"}
+
 # Distinct, saturated enough to read on a dark tab bar.
 PALETTE = [
     "#e5534b", "#e0823d", "#c69026", "#57ab5a", "#2fa4a0",
@@ -79,6 +85,8 @@ def load_config():
         "aliases": cfg.get("aliases", {}),
         "paths": cfg.get("paths", {}),
         "ignore": set(cfg.get("ignore", [])) | DEFAULT_IGNORE,
+        # Agent alert colors and "done until seen" (x-harness @agent_state); false turns both off.
+        "agent_alerts": cfg.get("agent_alerts", True) is not False,
     }
 
 
@@ -177,19 +185,81 @@ def group_of_tab(paths_active_first, cfg):
 
 
 async def tmux_pane_paths(iterm2, connection):
-    """pane id (no %) → (is_active, current path), across every tmux connection."""
-    panes = {}
+    """Two maps across every tmux connection:
+      pane id (no %) → (is_active, current path), as before;
+      (connection id, pane id) → (agent state, tmux connection). Pane ids are only unique
+      within one tmux server, so agent state is keyed by connection too. The agent state is
+      the @agent_state x-harness hooks set on an agent's pane ("" for other panes)."""
+    panes, agents = {}, {}
     for tmux in await iterm2.async_get_tmux_connections(connection):
         try:
             out = await tmux.async_send_command(
-                "list-panes -a -F '#{pane_id}\t#{pane_active}\t#{pane_current_path}'")
+                "list-panes -a -F '#{pane_id}\t#{pane_active}\t#{@agent_state}\t#{pane_current_path}'")
         except Exception:
             continue
         for line in out.splitlines():
-            parts = line.split("\t")
-            if len(parts) == 3:
-                panes[parts[0].lstrip("%")] = (parts[1] == "1", parts[2])
-    return panes
+            parts = line.split("\t", 3)
+            if len(parts) == 4:
+                pane = parts[0].lstrip("%")
+                panes[pane] = (parts[1] == "1", parts[3])
+                agents[(tmux.connection_id, pane)] = (parts[2], tmux)
+    return panes, agents
+
+
+def tab_urgency(states):
+    """The most urgent agent state in a tab: blocked > done > working > idle."""
+    for state in URGENCY_ORDER:
+        if state in states:
+            return state
+    return None
+
+
+async def tab_agent_panes(tab, agents):
+    """(session, pane id, agent state, tmux connection) for the tab's tmux panes."""
+    found = []
+    if tab.tmux_window_id in (None, "-1"):
+        return found
+    for session in tab.sessions:
+        pane = await session.async_get_variable("tmuxWindowPane")
+        key = (tab.tmux_connection_id, str(pane))
+        if pane is not None and key in agents:
+            state, tmux = agents[key]
+            found.append((session, str(pane), state, tmux))
+    return found
+
+
+async def mark_seen(app, agents, focus):
+    """Under tmux -CC the tmux server can't tell which tab you're looking at, so the
+    "done until seen" rule is applied here: while iTerm is the active app, the focused
+    pane of the front window's selected tab goes from done to idle. The check runs in
+    tmux, so a pane that went blocked since the last poll is left alone."""
+    if not focus["active"]:
+        return
+    window = app.current_terminal_window
+    if window is None or window.current_tab is None:
+        return
+    tab = window.current_tab
+    focused = tab.current_session
+    for session, pane, state, tmux in await tab_agent_panes(tab, agents):
+        if state == "done" and session is focused:
+            try:
+                await tmux.async_send_command(
+                    f"if -F -t %{pane} '#{{==:#{{@agent_state}},done}}' 'set-option -p -t %{pane} @agent_state idle'")
+            except Exception:
+                pass
+
+
+async def watch_app_focus(iterm2, connection, focus):
+    """Keep focus["active"] in step with whether iTerm is the frontmost app."""
+    try:
+        async with iterm2.FocusMonitor(connection) as monitor:
+            while True:
+                update = await monitor.async_get_next_update()
+                if update.application_active is not None:
+                    focus["active"] = bool(update.application_active.application_active)
+    except Exception:
+        # Without focus updates, never clear anything: an unseen "done" must not vanish.
+        focus["active"] = False
 
 
 async def tmux_window_names(iterm2, connection):
@@ -257,10 +327,20 @@ async def run(connection, dry_run=False):
     import iterm2
     app = await iterm2.async_get_app(connection)
     applied = {}  # tab_id → color we last set (None = we cleared it)
+    manual = {}  # tab_id → the tab's own color before an agent alert recolored it
+    alerting = set()  # tab_ids currently showing an agent alert color
+    # iTerm is usually in front when this starts (it launches with iTerm); the monitor
+    # corrects it on the first app switch.
+    focus = {"active": True}
+    if not dry_run:
+        asyncio.ensure_future(watch_app_focus(iterm2, connection, focus))
     group_colors = {}  # group → color, sticky for the life of the script
     while True:
         cfg = load_config()
-        tmux_panes = await tmux_pane_paths(iterm2, connection)
+        tmux_panes, agents = await tmux_pane_paths(iterm2, connection)
+        if cfg["agent_alerts"] and not dry_run:
+            await mark_seen(app, agents, focus)
+            tmux_panes, agents = await tmux_pane_paths(iterm2, connection)
         tmux_names = await tmux_window_names(iterm2, connection)
         tab_groups = []
         group_emoji = {}
@@ -283,6 +363,23 @@ async def run(connection, dry_run=False):
         group_colors.update(colors)
         for tab, group, paths in tab_groups:
             rgb = colors.get(group)
+            urgency = None
+            if cfg["agent_alerts"]:
+                urgency = tab_urgency({st for _, _, st, _ in await tab_agent_panes(tab, agents)})
+            if urgency in URGENCY_COLORS:
+                if tab.tab_id not in alerting:
+                    # Remember a hand-picked color so it comes back when the alert ends.
+                    if rgb is None and applied.get(tab.tab_id) is None and tab.current_session:
+                        manual[tab.tab_id] = await session_color(tab.current_session)
+                    alerting.add(tab.tab_id)
+                rgb = hex_to_rgb(URGENCY_COLORS[urgency])
+            elif tab.tab_id in alerting:
+                alerting.discard(tab.tab_id)
+                saved = manual.pop(tab.tab_id, None)
+                if rgb is None and saved is not None and not dry_run:
+                    await set_tab_color(iterm2, tab, saved)
+                    applied[tab.tab_id] = None  # the tab's own color again, not one of ours
+                    continue
             if dry_run:
                 print(f"tab {tab.tab_id} tmux={tab.tmux_window_id} group={group} color={rgb} paths={paths}")
                 continue
@@ -300,6 +397,10 @@ async def run(connection, dry_run=False):
         for tab_id in list(applied):
             if tab_id not in live:
                 del applied[tab_id]
+        for tab_id in list(manual):
+            if tab_id not in live:
+                del manual[tab_id]
+        alerting &= live
         await asyncio.sleep(POLL_SECONDS)
 
 
