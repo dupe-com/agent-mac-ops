@@ -78,15 +78,19 @@ colors_restore() {
 agent_alerts() {
   local conf="$HOME/.agent-mac-ops/agent-alerts.tmux" opt cur
   [ -f "$conf" ] || return 0
-  tmux source-file "$conf" || return 0
+  # Keep going if one line fails (an older tmux missing a hook name): the formats still apply.
+  tmux source-file "$conf" 2>/dev/null || true
   cur=$(tmux show -gv status-right 2>/dev/null)
   case "$cur" in *@agent_alerts_status*) ;; *) tmux set -g status-right "#{E:@agent_alerts_status}$cur" ;; esac
   for opt in window-status-format window-status-current-format; do
     cur=$(tmux show -gv "$opt" 2>/dev/null)
     case "$cur" in *@agent_alerts_window*) ;; *) tmux set -g "$opt" "#{E:@agent_alerts_window}$cur" ;; esac
   done
-  # status-right is often short (default 40 columns); make room for the count.
-  [ "$(tmux show -gv status-right-length 2>/dev/null)" -ge 70 ] 2>/dev/null || tmux set -g status-right-length 70
+  # status-right is often short (default 40 columns); make room for the count, unless
+  # it's 0 (you've hidden the right side on purpose).
+  local len; len=$(tmux show -gv status-right-length 2>/dev/null)
+  case "$len" in ''|*[!0-9]*) ;; *) [ "$len" -gt 0 ] && [ "$len" -lt 70 ] && tmux set -g status-right-length 70 ;; esac
+  return 0
 }
 
 start_save_loop() {  # one loop per server; the server option dies with the server

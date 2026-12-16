@@ -229,7 +229,10 @@ EOF
     # urgent agent, from the @agent_state that x-harness hooks set on each pane. Applied by
     # tmux-persist.sh on the next connect (or now: ~/.agent-mac-ops/tmux-persist.sh agent-alerts).
     # Opt out: AGENT_ALERTS=false.
-    if [ "${AGENT_ALERTS:-true}" = "true" ]; then
+    if [ "${AGENT_ALERTS:-true}" = "true" ] && [ "${TMUX_PERSIST:-true}" != "true" ]; then
+      ssh "$REMOTE_HOST" 'rm -f ~/.agent-mac-ops/agent-alerts.tmux'
+      echo "⚠️  agent alerts need TMUX_PERSIST=true (tmux-persist.sh applies them on connect) — skipped"
+    elif [ "${AGENT_ALERTS:-true}" = "true" ]; then
       ssh "$REMOTE_HOST" 'mkdir -p ~/.agent-mac-ops'
       scp -q "$ROOT/remote/agent-alerts.tmux" "$REMOTE_HOST:~/.agent-mac-ops/agent-alerts.tmux"
       echo "✅ agent alerts on — tmux status count + tab colors (needs x-harness hooks for the states)"

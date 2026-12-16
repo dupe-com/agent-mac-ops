@@ -281,8 +281,11 @@ it opens that tab. agent-mac-ops shows the rest:
   the pane you're actually looking at, because tmux can't tell which iTerm tab is in front.
 - **Done until seen:** selecting the pane or its window turns `done` into `idle` (tmux hooks
   `after-select-window`, `after-select-pane` and friends, at index 71).
-- It also sets `allow-passthrough all`, so plain (non `-CC`) clients get the notifications.
-  Opt out of all of this with `AGENT_ALERTS="false"`.
+- Notifications reach a `tmux -CC` client with no setting. A plain tmux client also needs
+  `set -g allow-passthrough all` in your `~/.tmux.conf`; that is left to you, because it lets any
+  program in a pane send escape codes straight to your terminal.
+- Needs `TMUX_PERSIST="true"` (tmux-persist.sh applies it). Opt out with `AGENT_ALERTS="false"`;
+  in `~/.config/iterm-tab-colors.json`, `"agent_alerts": false` turns off the tab part.
 
 ## 5. Verify
 
