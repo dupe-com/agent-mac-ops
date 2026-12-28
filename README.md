@@ -70,6 +70,9 @@
   Claude's conversation files and handoff notes in step between your laptop and the box
   within seconds, directly over Tailscale, so `claude --resume` finds them on both.
   Per user, off until you turn it on. ([details →](docs/CLAUDE-SYNC.md))
+- 🗂️ **Run Claude projects on the box (optional).** `claude-projects.sh install` keeps Claude's
+  Remote Control running there, so projects in the Claude app can start threads on it. It starts at
+  login and restarts itself. ([details →](docs/CLAUDE-PROJECTS.md))
 - 📊 **Optional daily health digest** to Slack / Discord / any webhook.
 - 🔀 **Other models inside Claude Code (optional).** One script installs
   [CLIProxyAPI](https://github.com/router-for-me/CLIProxyAPI) as a local service and wires an

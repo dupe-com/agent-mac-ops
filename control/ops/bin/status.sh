@@ -41,6 +41,11 @@ fi
 cs="$HOME/.agent-mac-ops/claude-sync-node.sh"
 [ -f "$cs" ] && bash "$cs" status --brief 2>/dev/null
 
+# Optional Claude projects service (docs/CLAUDE-PROJECTS.md). Prints nothing when not
+# installed; ⚠️ only when it is installed but not running.
+cp="$HOME/.agent-mac-ops/claude-projects-node.sh"
+[ -f "$cp" ] && bash "$cp" status --brief 2>/dev/null
+
 # Optional: drop an executable ~/.agent-mac-ops/health-hook.sh on the remote for
 # project-specific checks (services, queues, GPU temp…). Its output is appended.
 hook="$HOME/.agent-mac-ops/health-hook.sh"
