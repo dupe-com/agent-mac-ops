@@ -43,8 +43,8 @@ and takes over after you stop it with Ctrl+C.
 | `box-projects install` | applies changed settings |
 | `box-projects uninstall` | stops and removes it; keeps worktrees |
 
-`restart`, `install` and `uninstall` end open threads, so they ask first. Claude Code
-archives those threads. Their worktrees and branches stay.
+`restart`, `install` and `uninstall` interrupt open threads, so they ask first. Worktrees
+and branches stay.
 
 ## Good to know
 
@@ -53,6 +53,13 @@ archives those threads. Their worktrees and branches stay.
 - **A crash or power cut takes about 4 minutes to clear.** Claude still counts the old run as
   connected, so new starts are refused until that expires. The service keeps retrying, and
   `box-projects` shows ⚠️ until it is ready. A normal restart takes a few seconds.
+- **A project remembers which server it was using.** Each server has an ID, and Claude Code
+  reuses it after a restart. If a thread says "Your device hasn't picked up your saved
+  message" while `box-projects` says ready, the ID probably changed. Check for it in
+  `box-projects logs`. Never add `--no-create-session-in-dir` to the service: it makes a new
+  ID on every start. We haven't tested whether the ID survives many hours offline.
+- **One idle session stays open in the main folder.** Claude Code opens it by itself, and
+  `box-projects` doesn't count it as a thread.
 - **A finished thread keeps its slot** and some memory while it stays open. If new threads
   won't start, check `box-projects` against the limit. To limit how many *work* at the same
   time, say so in the project's instructions.

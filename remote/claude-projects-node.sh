@@ -33,11 +33,17 @@ others_in() {
   return 0
 }
 
+# Threads work in their own worktree. The idle session the server opens for itself sits
+# in the main folder, so leave that one out.
 live_sessions() {
-  local pid; pid="$(job_pid)"
+  local pid p dir cwd n=0; pid="$(job_pid)"
   [ -n "$pid" ] || { echo 0; return; }
-  pgrep -P "$pid" -f -- '--sdk-url' | wc -l | tr -d ' '
-  return 0   # pgrep exits 1 when it finds none, and pipefail would pass that on
+  dir="$(cd "$(plist_env CLAUDE_PROJECTS_DIR)" 2>/dev/null && pwd -P)"
+  for p in $(pgrep -P "$pid" -f -- '--sdk-url'); do
+    cwd="$(lsof -a -p "$p" -d cwd -Fn 2>/dev/null | sed -n 's/^n//p')"
+    [ "$cwd" = "$dir" ] || n=$((n + 1))
+  done
+  echo "$n"
 }
 
 is_serving() {  # the job's process has become claude, not the script still waiting
@@ -48,8 +54,8 @@ is_serving() {  # the job's process has become claude, not the script still wait
 # What claude last said since it was started: "ready", its error line, or nothing yet.
 # A running process is not proof: it can sit on an error for a minute before exiting.
 last_word() {
-  LC_ALL=C grep -aoE '\] starting remote-control|\] Ready$|Error: .*' "$LOG" 2>/dev/null | tail -n 1 \
-    | sed -e 's/^\] Ready$/ready/' -e '/^\] starting/d'
+  LC_ALL=C grep -aoE '\] starting remote-control|\] Ready$|Connected [^ ]+ https|Error: .*' "$LOG" 2>/dev/null | tail -n 1 \
+    | sed -e 's/^\] Ready$/ready/' -e 's/^Connected .*/ready/' -e '/^\] starting/d'
 }
 
 cmd_run() {
@@ -67,12 +73,13 @@ cmd_run() {
   done
   echo "[$(date '+%F %T')] starting remote-control in $dir (up to $cap open threads)"
   ulimit -n 65536 2>/dev/null || true   # launchd's default of 256 is too low for bun/node
-  # No pre-created session: each restart would leave an idle one in the main folder.
+  # Don't add --no-create-session-in-dir. With it every start registers under a new
+  # environment ID, and a project keeps sending threads to the old one.
   # Through an interactive login shell so threads and worktree hooks get the PATH
   # (bun, node, gh) that a hand-started server would have.
   export POWERLEVEL9K_DISABLE_GITSTATUS=true
   exec "${SHELL:-/bin/zsh}" -lic 'exec "$@"' claude-projects \
-    "$CLAUDE" remote-control --spawn worktree --capacity "$cap" --no-create-session-in-dir
+    "$CLAUDE" remote-control --spawn worktree --capacity "$cap"
 }
 
 cmd_install() {

@@ -5,7 +5,7 @@
 #
 #   claude-projects.sh [status]          is it running, and how many threads are open
 #   claude-projects.sh install [--yes]   install, or apply changed settings
-#   claude-projects.sh restart [--yes]   restart it (ends open threads; asks first)
+#   claude-projects.sh restart [--yes]   restart it (interrupts open threads; asks first)
 #   claude-projects.sh logs              last 40 log lines
 #   claude-projects.sh uninstall [--yes] stop and remove it (keeps worktrees)
 #
@@ -24,13 +24,13 @@ die() { echo "claude-projects: $*" >&2; exit 1; }
 node() { "${SSH[@]}" "bash $NODE $(printf '%q ' "$@")"; }
 installed() { "${SSH[@]}" "test -f $NODE"; }
 
-# Stopping the server ends the threads it runs, so say how many and ask.
+# Stopping the server interrupts the threads it runs, so say how many and ask.
 confirm_stop() {
   local n r
   n="$(node sessions)" || die "could not count open threads on $REMOTE_HOST"
   [ "$n" = 0 ] && return 0
-  [ $YES = 1 ] && { echo "ending $n open thread(s)"; return 0; }
-  read -r -p "This ends $n open thread(s) on $REMOTE_HOST, finished or not. Continue? [y/N] " r </dev/tty || r=n
+  [ $YES = 1 ] && { echo "interrupting $n open thread(s)"; return 0; }
+  read -r -p "This interrupts $n open thread(s) on $REMOTE_HOST. Continue? [y/N] " r </dev/tty || r=n
   case "$r" in y|Y) ;; *) echo "cancelled"; exit 1 ;; esac
 }
 

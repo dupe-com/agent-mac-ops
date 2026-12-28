@@ -31,7 +31,7 @@ and `control/bin/claude-sync.sh conflicts` (both read-only; `conflicts --park` m
 
 Claude projects (optional; docs/CLAUDE-PROJECTS.md): `status.sh` prints a `projects:` line if
 the service that runs project threads is installed. Details: `control/bin/claude-projects.sh logs`.
-`restart` and `uninstall` there end every open thread, so ask the human first.
+`restart` and `uninstall` there interrupt every open thread, so ask the human first.
 
 When asked to "check on the box": run `status.sh`, summarize in one or two sentences,
 and only surface lines with `⚠️`. If something looks down, propose `revive.sh` before
