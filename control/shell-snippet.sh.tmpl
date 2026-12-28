@@ -122,6 +122,10 @@ alias @@ALIAS_NAME@@-clip="@@ROOT@@/control/bin/clip-push.sh"
 alias @@ALIAS_NAME@@-push="@@ROOT@@/control/bin/xfer.sh push"
 alias @@ALIAS_NAME@@-pull="@@ROOT@@/control/bin/xfer.sh pull"
 
+# Claude projects on the remote (docs/CLAUDE-PROJECTS.md): is the service that runs
+# their threads up?  Also: install | restart | logs | uninstall
+alias @@ALIAS_NAME@@-projects="@@ROOT@@/control/bin/claude-projects.sh"
+
 # Open your LOCAL Cursor/VS Code in Remote-SSH mode at a folder ON THE REMOTE — the
 # `code .` equivalent, run from your laptop without first connecting a session.
 # (Inside a connected session, use `code-@@ALIAS_NAME@@` instead — it knows the cwd.)
